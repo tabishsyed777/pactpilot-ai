@@ -1,0 +1,29 @@
+name: PactPilot AI CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Set up Python 3.12 and sync dependencies
+        run: uv sync --python 3.12
+
+      - name: Run Ruff linter
+        run: uv run ruff check .
+
+      - name: Run unit and integration test suite
+        run: uv run pytest -v
+
+      - name: Run synthetic evaluation (mock provider)
+        run: uv run python -m evaluation.runner --provider mock

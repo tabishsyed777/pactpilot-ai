@@ -1,0 +1,23 @@
+MASTER CLOUD SERVICES AND COMPLIANCE AGREEMENT
+
+This Master Cloud Services and Compliance Agreement ("Agreement") is effective as of January 15, 2026 ("Effective Date"), by and between Nimbus Cloud Systems Inc. ("Vendor") and Meridian Retail Group LLC ("Client").
+
+1. Implementation and Delivery Obligations
+Vendor shall complete Phase 1 Cloud Infrastructure Setup no later than February 28, 2026.
+Vendor shall deliver the Production Analytics Migration by April 15, 2026.
+Vendor must submit monthly SOC2 compliance attestation reports on the 5th business day of each month.
+
+2. Payment Schedule
+Client shall pay Vendor an onboarding fee of $35,000.00 USD within 15 days of Effective Date.
+Client shall pay Vendor a recurring monthly platform fee of $6,200.00 USD on the 1st of each calendar month.
+
+3. Data Security and Confidentiality
+Vendor must notify Client within 48 hours of any confirmed security incident affecting Client data.
+Both parties shall preserve confidentiality of proprietary records for 3 years after expiration.
+
+4. Audit and Governance
+Vendor shall cooperate with annual security audits, with remediation SLA timelines to be determined later by mutual agreement.
+
+5. Term and Termination
+This Agreement expires on January 15, 2027 unless renewed in writing.
+Either party may terminate for convenience with 30 days prior written notice.

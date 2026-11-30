@@ -1,0 +1,13 @@
+VENDOR CONSULTING AGREEMENT
+
+Effective Date: February 1, 2026
+Parties: Cedar Analytics Inc. ("Consultant") and Ridgeway Logistics ("Client").
+
+1. Deliverables
+Consultant shall deliver the Supply Chain Forecasting Model by March 20, 2026.
+
+2. Compensation
+Client shall pay Consultant $19,500.00 USD on April 1, 2026.
+
+3. Termination
+Either party may terminate for convenience with 30 days prior written notice.
