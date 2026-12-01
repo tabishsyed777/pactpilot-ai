@@ -1,203 +1,79 @@
-# PactPilot AI — Autonomous Multi-Agent Contract Obligation Manager
+# PactPilot AI
 
-PactPilot AI is a multi-agent contract intelligence and compliance planning system built with **LangGraph**, **FastAPI**, **SQLite**, **PyMuPDF**, and **Streamlit**. Given an uploaded business contract (`.pdf` or `.txt`), five specialized agents collaborate to extract structured obligations, detect evidence-grounded risks, build a dependency-validated compliance task plan, verify every claim against the source document, and pause for human-in-the-loop (HITL) approval.
+Turn a PDF or text contract into a reviewable plan of who owes what, by when, and which clause supports it. PactPilot extracts obligations and payments, flags risks, proposes tasks, and records a reviewer’s decision alongside the evidence in SQLite.
 
----
+In the [sample agreement](sample_data/sample_msa.txt), the client owes a $35,000 onboarding fee within 15 days of January 15, 2026. The mock workflow resolves the due date to January 30. It also extracts the $6,200 recurring fee and leaves its single due-date field empty. The two payment records illustrate why a reviewer needs both the normalized fields and the original wording.
 
-## Problem Statement
+## Run the sample locally
 
-Business contracts contain critical deadlines, payment schedules, security SLAs, termination rules, and subtle ambiguities buried across dense legal clauses. Standard PDF chatbots only answer ad-hoc questions—they do not maintain workflow state, verify their own claims against source text, enforce bounded self-correction loops, or produce an auditable, human-approved compliance task plan.
+Use Python 3.12 and `uv`. From the repository root, install the locked dependencies and launch the dashboard with the deterministic mock provider:
 
-PactPilot AI solves this by orchestrating specialized agents in a stateful LangGraph pipeline with deterministic evidence verification, prompt-injection isolation, persistent SQLite audit logs, and mandatory human sign-off.
-
----
-
-## Architecture Diagram
-
-```mermaid
-flowchart TD
-    Upload["Contract Upload (.pdf / .txt)"] --> DocProc["Document Processor (PyMuPDF + Size/Integrity + Injection Scanner)"]
-    DocProc --> Sup["Supervisor Agent (State, Routing & Loop Guard)"]
-    Sup -->|extraction is None| Ext["Contract Extraction Agent (Pydantic JSON)"]
-    Ext --> Sup
-    Sup -->|risks is None| Risk["Risk Analysis Agent (Evidence-Grounded Findings)"]
-    Risk --> Sup
-    Sup -->|plan is None| Plan["Task Planning Agent (Acyclic Task DAG)"]
-    Plan --> Sup
-    Sup -->|verification is None| Ver["Verification Agent (Quote, Date, Amount, Duplicate & DAG Checks)"]
-    Ver --> Sup
-    Sup -->|"Verification Failed & revisions < 3"| Ext
-    Sup -->|"Passed or Max Revisions (3) Reached"| Fin["Finalize Node (awaiting_approval)"]
-    Fin --> DB[("SQLite Repository (Workflows, Events, Audit Logs)")]
-    DB --> HITL["Human-in-the-Loop Review (Approve / Reject via Streamlit or FastAPI)"]
-    HITL --> Export["JSON / CSV Compliance Report Export"]
+```sh
+uv sync --locked --python 3.12
+PACTPILOT_PROVIDER=mock uv run streamlit run dashboard/app.py
 ```
 
----
+Open the local URL printed by Streamlit and click **Analyze Sample MSA**. The dashboard can run the workflow directly against SQLite. This sample produces **8 obligations, 4 risk findings and 9 proposed tasks** with the mock provider. Open **Verification Results**, inspect the clause references, then enter a reviewer name to approve or reject the plan. The dashboard offers a full JSON report and a CSV of obligations, payments, risks and tasks.
 
-## Agent Responsibilities
+## How a contract becomes a plan
 
-1. **Supervisor Agent (`agents/supervisor.py`)**
-   - Maintains shared `ContractWorkflowState`, orchestrates execution order, routes verification failures back to the responsible upstream agent, and enforces both `max_revisions` (default `3`) and `MAX_TOTAL_STEPS` (`40`) to prevent infinite loops.
-2. **Contract Extraction Agent (`agents/extraction_agent.py`)**
-   - Extracts parties, effective/expiration dates, payment terms, obligations, and termination conditions into strict Pydantic schemas (`ContractExtractionResult`) while preserving clause references and verbatim evidence quotes.
-3. **Risk Analysis Agent (`agents/risk_agent.py`)**
-   - Detects conflicting clauses, ambiguous/TBD terms, missing deadlines, financial exposures, tight compliance SLAs, and embedded prompt-injection attempts. Every finding includes a verbatim quote, recommendation, and an explicit non-legal-advice disclaimer.
-4. **Task Planning Agent (`agents/planning_agent.py`)**
-   - Converts verified obligations into actionable tasks (`CompliancePlanResult`) with priorities, deadlines, suggested owner roles, acceptance criteria, and validated acyclic dependencies (DAG).
-5. **Verification Agent (`agents/verification_agent.py`)**
-   - Audits extracted claims, dates, monetary amounts, duplicate obligations, risk quotes, and task dependencies against the original contract text (`tools/evidence.py`), routing failed checks back for targeted revision.
+| Stage | What it contributes |
+| --- | --- |
+| Ingest | Reads text from a TXT file or PDF text layer, divides the document into clauses and records a content hash. The default upload limit is 5 MiB. Image-only scans need OCR before upload. |
+| Extract and assess | The extraction agent identifies parties, obligations and payments. The risk agent attaches findings to quoted evidence. |
+| Plan and verify | The planner assigns suggested roles, deadlines and dependencies. The verifier checks quotes, dates, amounts and task references against the source and structured outputs. |
+| Revise and review | A LangGraph supervisor routes issues back to extraction, risk analysis or planning. The default revision limit is three. A run can reach `awaiting_approval` after exhausting that limit with issues still open. Check `verification.passed` and the issue list before deciding. |
 
----
+The [workflow implementation](workflows/contract_workflow.py) defines the graph and its terminal states. The [architecture notes](docs/architecture.md) describe routing, persistence and audit events.
 
-## Technology Stack
+## Choose a provider
 
-- **Python 3.12** & **uv**
-- **LangGraph** & **LangChain Core** (stateful multi-agent graph orchestration)
-- **FastAPI** & **Uvicorn** (REST API backend)
-- **Pydantic v2** & **Pydantic Settings** (strict schema validation & configuration)
-- **SQLite** (persistent workflow state, execution timeline, and audit logs)
-- **Streamlit** & **Pandas** (dark-mode interactive review dashboard)
-- **PyMuPDF** (local PDF text extraction)
-- **HTTPX** (lightweight Ollama & Gemini REST clients)
-- **Pytest** & **Ruff** (TDD test suite and linting/formatting)
+| Provider | Configuration | Use |
+| --- | --- | --- |
+| `mock` | Select it in the dashboard or set `PACTPILOT_PROVIDER=mock`. | Repeatable, rule-based demos and tests after dependency installation. |
+| `ollama` (default) | Start Ollama locally and run `ollama pull qwen2.5:3b`. Override `OLLAMA_MODEL` or `OLLAMA_BASE_URL` as needed. | Local model inference. |
+| `gemini` | Set `GEMINI_API_KEY` and select `gemini`. | Sends prompts containing contract information to the hosted provider. |
 
----
+For persistent configuration, copy [.env.example](.env.example) to `.env` and edit the settings. Workflow history defaults to `./pactpilot.db`.
 
-## Installation Instructions
+## Use the API
 
-### Prerequisites
-- Python 3.12
-- [`uv`](https://docs.astral.sh/uv/) package manager
-- Optional for local LLM inference: [Ollama](https://ollama.com/) with a lightweight Apple Silicon friendly model such as `qwen2.5:3b`
+Start FastAPI from the repository root:
 
-### Setup
-
-```bash
-uv sync --python 3.12
-cp .env.example .env
+```sh
+uv run uvicorn api.app:app --host 127.0.0.1 --port 8000
 ```
 
-To run completely offline without an LLM server or paid API key, set `PACTPILOT_PROVIDER=mock` in `.env` (or choose `mock` in the dashboard sidebar). To use local Ollama inference:
+In a second terminal in the same directory, submit the sample:
 
-```bash
-ollama pull qwen2.5:3b
-# Ensure PACTPILOT_PROVIDER=ollama in .env
+```sh
+curl --fail-with-body http://127.0.0.1:8000/api/v1/contracts/analyze \
+  -F 'file=@sample_data/sample_msa.txt' \
+  -F 'provider=mock'
 ```
 
-To optionally use Google Gemini:
+The API returns HTTP 201 with the report. Use its `workflow_id` for subsequent requests. The interactive API reference is available at `http://127.0.0.1:8000/docs`.
 
-```bash
-# In .env:
-PACTPILOT_PROVIDER=gemini
-GEMINI_API_KEY=your_api_key_here
-```
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Check service status and configuration. |
+| GET | `/api/v1/workflows` | List saved reports. |
+| GET | `/api/v1/workflows/{id}` | Read a report, including verification issues. |
+| POST | `/api/v1/workflows/{id}/approval` | Submit `decision` (`approved` or `rejected`), `reviewer_name` and optional `comments` as JSON. |
+| GET | `/api/v1/workflows/{id}/audit-logs` | Inspect recorded workflow and review events. |
+| GET | `/api/v1/workflows/{id}/export?format=csv` | Export a CSV. Use `format=json` for the full report. |
 
----
+The local API starts with authentication disabled. Setting `PACTPILOT_API_KEY` enables a shared key on the versioned routes, supplied via `X-API-Key` or a bearer token. With this option, ownership checks use the caller-supplied `X-User-Id` header. Anyone holding the shared key can choose that header value.
 
-## Example Execution Commands
+## Tests and evaluation
 
-### 1. Run the FastAPI Backend
-
-```bash
-uv run uvicorn api.app:app --host 127.0.0.1 --port 8000 --reload
-```
-
-### 2. Run the Dark-Mode Streamlit Dashboard
-
-```bash
-uv run streamlit run dashboard/app.py
-```
-
-### 3. Analyze a Contract via CLI / API (`curl`)
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/contracts/analyze \
-  -F "file=@sample_data/sample_msa.txt" \
-  -F "provider=mock"
-```
-
----
-
-## Sample Contract
-
-A complete sample contract is included at [`sample_data/sample_msa.txt`](sample_data/sample_msa.txt), covering phased delivery milestones, onboarding and monthly recurring payments, 48-hour security breach notification, an ambiguous audit remediation clause, and 30-day termination for convenience.
-
----
-
-## API Documentation
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Health check returning configured provider and database path |
-| `POST` | `/api/v1/contracts/analyze` | Upload `.pdf` or `.txt` contract (`file` + optional `provider`) and execute workflow |
-| `GET` | `/api/v1/workflows` | List persisted workflow reports ordered newest-first |
-| `GET` | `/api/v1/workflows/{workflow_id}` | Fetch full `WorkflowReport` (obligations, risks, plan, verification, events) |
-| `POST` | `/api/v1/workflows/{workflow_id}/approval` | Submit human `approved` or `rejected` decision with reviewer name & comments |
-| `GET` | `/api/v1/workflows/{workflow_id}/audit-logs` | Retrieve chronological audit log entries |
-| `GET` | `/api/v1/workflows/{workflow_id}/export?format=json\|csv` | Download report as JSON or CSV |
-
-Interactive OpenAPI/Swagger documentation is available at `http://127.0.0.1:8000/docs` when FastAPI is running.
-
----
-
-### Security & Shared-Use Controls
-
-- Set `PACTPILOT_API_KEY` (or `PACTPILOT_REQUIRE_AUTH=true`) in `.env` to require `X-API-Key` or `Authorization: Bearer <token>` on all `/api/v1/*` endpoints.
-- When authentication is enabled, workflows are scoped to the caller's `X-User-Id` (`403 Forbidden` on cross-user access), and human approval audit logs bind `reviewer_name` to the authenticated principal.
-- Uploads are read in bounded 64 KB chunks and rejected immediately with `413 Content Too Large` if they exceed `PACTPILOT_MAX_FILE_SIZE_BYTES`.
-
----
-
-## Testing Instructions
-
-```bash
-# Run full unit, integration, and edge-case test suite (54 tests)
-uv run pytest -v
-
-# Run Ruff linter and formatter checks
+```sh
+uv run pytest -q
 uv run ruff check .
 uv run ruff format --check .
+uv run python -m evaluation.runner --provider mock --output evaluation/results/mock.json
 ```
 
----
+The [tests](tests) cover parsing, verification, provider handling, workflow routing, API calls, SQLite persistence and review decisions. The [evaluation runner](evaluation/runner.py) measures extraction, evidence attribution, retries and latency across 22 synthetic contracts. The [published results](evaluation/mock_results.json) use the deterministic mock provider. To measure a configured local model, rerun with `--provider ollama` and a separate output file.
 
-## Evaluation Methodology
-
-The evaluation framework (`evaluation/dataset.py`, `evaluation/runner.py`) benchmarks the pipeline across **22 synthetic contracts** spanning SaaS MSAs, consulting SOWs, conflicting termination clauses, missing deadlines, prompt-injection payloads, multi-currency contracts (`USD`, `EUR`, `GBP`), relative due dates, and security SLAs.
-
-Metrics measured:
-- Obligation extraction precision & recall
-- Deadline extraction accuracy
-- Evidence attribution accuracy & unsupported claim rate
-- Workflow completion rate & verification rejection rate
-- Mean & p95 execution latency
-- Agent retry count
-
-Run the offline deterministic evaluation:
-
-```bash
-uv run python -m evaluation.runner --provider mock --output evaluation/mock_results.json
-```
-
-Run against a local Ollama model (kept strictly separate from mock results):
-
-```bash
-uv run python -m evaluation.runner --provider ollama --output evaluation/ollama_results.json
-```
-
----
-
-## Known Limitations
-
-- The deterministic `mock` provider relies on rule-based sentence, date, and currency heuristics; unusual phrasing without explicit modal verbs (`shall`, `must`, `agrees to`, etc.) may not be extracted in mock mode.
-- Real-model (`ollama` / `gemini`) evaluation results are not pre-populated because local Ollama runtime and external API credentials depend on the host environment.
-- Scanned image-only PDFs without an embedded text layer cannot be extracted by PyMuPDF alone (OCR is not included to keep dependencies lightweight for Apple Silicon RAM constraints).
-- Verification checks rely on deterministic substring/amount/date matching; paraphrased quotes returned by smaller local LLMs will trigger revision loops until verbatim quotes are returned.
-
-## Future Improvements
-
-- Add optional lightweight OCR fallback (e.g., macOS Vision or Tesseract) for scanned PDFs.
-- Add semantic LLM-assisted cross-clause verification in `VerificationAgent` alongside deterministic checks.
-- Support WebSocket / SSE streaming of agent execution events to the Streamlit UI during long local LLM runs.
-- Add role-based authentication and multi-reviewer approval policies for enterprise deployment.
+[MIT license](LICENSE)
