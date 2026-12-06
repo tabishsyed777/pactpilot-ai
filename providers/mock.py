@@ -282,7 +282,7 @@ class MockLLMProvider(LLMProvider):
                     dedup_key = (party_label.lower(), re.sub(r"\s+", " ", sentence.lower()))
                     if dedup_key not in seen_obl_keys:
                         seen_obl_keys.add(dedup_key)
-                        amt = amounts[0] if amounts else None
+                        obligation_amount = amounts[0] if amounts else None
                         raw_dates = extract_dates(sentence)
                         obligations.append(
                             Obligation(
@@ -292,8 +292,8 @@ class MockLLMProvider(LLMProvider):
                                 category=_infer_category(sentence),
                                 deadline_iso=due_iso,
                                 raw_deadline=raw_dates[0].raw_text if raw_dates else None,
-                                amount=amt.amount if amt else None,
-                                currency=amt.currency if amt else None,
+                                amount=obligation_amount.amount if obligation_amount else None,
+                                currency=obligation_amount.currency if obligation_amount else None,
                                 clause_ref=clause.clause_ref,
                                 evidence_quote=sentence,
                             )
