@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel
 
 from providers.base import (
+    InvalidProviderJSONError,
     LLMProvider,
     ProviderError,
     ProviderTimeoutError,
@@ -71,9 +72,11 @@ class GeminiProvider(LLMProvider):
         except httpx.HTTPError as exc:
             raise ProviderError(f"Gemini API error: {exc}") from exc
 
-        data = response.json()
         try:
+            data = response.json()
             raw_content = data["candidates"][0]["content"]["parts"][0]["text"]
-        except (KeyError, IndexError, TypeError) as exc:
-            raise ProviderError(f"Unexpected Gemini response structure: {data}") from exc
+        except (ValueError, IndexError, KeyError, TypeError) as exc:
+            raise InvalidProviderJSONError("Malformed gemini response envelope") from exc
+        if not isinstance(raw_content, str) or not raw_content.strip():
+            raise InvalidProviderJSONError("Expected nonempty gemini completion text")
         return parse_structured_json(raw_content, schema)

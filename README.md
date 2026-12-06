@@ -1,5 +1,7 @@
 # PactPilot AI
 
+[![CI](https://github.com/tabishsyed777/pactpilot-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/tabishsyed777/pactpilot-ai/actions/workflows/ci.yml) [![Coverage target 85%](https://img.shields.io/badge/coverage_target-85%25-blue)](.github/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Turn a PDF or text contract into a reviewable plan of who owes what, by when, and which clause supports it. PactPilot extracts obligations and payments, flags risks, proposes tasks, and records a reviewer’s decision alongside the evidence in SQLite.
 
 In the [sample agreement](sample_data/sample_msa.txt), the client owes a $35,000 onboarding fee within 15 days of January 15, 2026. The mock workflow resolves the due date to January 30. It also extracts the $6,200 recurring fee and leaves its single due-date field empty. The two payment records illustrate why a reviewer needs both the normalized fields and the original wording.
@@ -77,3 +79,29 @@ uv run python -m evaluation.runner --provider mock --output evaluation/results/m
 The [tests](tests) cover parsing, verification, provider handling, workflow routing, API calls, SQLite persistence and review decisions. The [evaluation runner](evaluation/runner.py) measures extraction, evidence attribution, retries and latency across 22 synthetic contracts. The [published results](evaluation/mock_results.json) use the deterministic mock provider. To measure a configured local model, rerun with `--provider ollama` and a separate output file.
 
 [MIT license](LICENSE)
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Document] --> B[Extract obligations]
+    B --> C[Assess risks and plan tasks]
+    C --> D[Verify evidence]
+    D -->|Revise| B
+    D -->|Pass| E[Human review]
+    E --> F[SQLite decision record]
+```
+
+## Configuration and development
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| PACTPILOT_PROVIDER | ollama | Choose mock, ollama or gemini |
+| OLLAMA_MODEL | qwen2.5:3b | Local model name |
+| GEMINI_API_KEY | unset | Enable the cloud provider and optional live test |
+| PACTPILOT_MAX_REVISIONS | 3 | Bound verification reroutes |
+| PACTPILOT_DB_PATH | ./pactpilot.db | Store workflow reports and reviewer decisions |
+
+The supervisor, parsing tools, SQLite memory and typed configuration live in `src/pactpilot/`. Existing import paths continue to work. Provider adapters live in `providers/`, agent prompts in `agents/`, graph routing in `workflows/`, and persistence in `database/`. The API and dashboard have separate entry points. Run `sh examples/offline.sh` for the mock evaluation. Run `uv run pytest tests/unit` and `uv run pytest tests/integration` for the two suites. The Gemini live test reads its key from the environment.
+
+Contributions should include a synthetic contract fixture and a regression test for any changed extraction or review behavior. A source citation can identify a clause while its interpretation is still wrong. Human review remains part of the workflow. Roadmap priorities include wider fixture coverage for ambiguous dates and replay tests across provider versions. See the [architecture notes](docs/architecture.md), [changelog](CHANGELOG.md), and [MIT license](LICENSE).

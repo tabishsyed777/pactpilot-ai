@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel
 
 from providers.base import (
+    InvalidProviderJSONError,
     LLMProvider,
     ProviderError,
     ProviderTimeoutError,
@@ -64,8 +65,11 @@ class OllamaProvider(LLMProvider):
         except httpx.HTTPError as exc:
             raise ProviderError(f"Ollama HTTP error: {exc}") from exc
 
-        data = response.json()
-        raw_content = data.get("message", {}).get("content", "")
-        if not raw_content:
-            raise ProviderError("Ollama returned an empty response body.")
+        try:
+            data = response.json()
+            raw_content = data["message"]["content"]
+        except (ValueError, IndexError, KeyError, TypeError) as exc:
+            raise InvalidProviderJSONError("Malformed ollama response envelope") from exc
+        if not isinstance(raw_content, str) or not raw_content.strip():
+            raise InvalidProviderJSONError("Expected nonempty ollama completion text")
         return parse_structured_json(raw_content, schema)

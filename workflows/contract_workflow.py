@@ -71,7 +71,7 @@ def build_contract_graph(provider: LLMProvider):
                 "events": events,
             }
 
-        target, updates = supervisor.decide_next_step(state)
+        target, updates = supervisor.decide_next_step(dict(state))
         is_reroute = updates.get("revision_count", state.get("revision_count", 0)) > state.get(
             "revision_count", 0
         )
@@ -107,8 +107,8 @@ def build_contract_graph(provider: LLMProvider):
                 )
             )
         elif (
-            state.get("verification") is not None
-            and not state["verification"].passed
+            (verification := state.get("verification")) is not None
+            and not verification.passed
             and target == "finalize"
         ):
             audit_logs.append(
@@ -118,7 +118,7 @@ def build_contract_graph(provider: LLMProvider):
                     action="max_revisions_reached",
                     details={
                         "revision_count": state.get("revision_count", 0),
-                        "remaining_issues": len(state["verification"].issues),
+                        "remaining_issues": len(verification.issues),
                     },
                 )
             )

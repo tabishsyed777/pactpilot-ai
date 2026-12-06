@@ -2,9 +2,7 @@ name: PactPilot AI CI
 
 on:
   push:
-    branches: [main, master]
   pull_request:
-    branches: [main, master]
 
 jobs:
   lint-and-test:
@@ -17,13 +15,32 @@ jobs:
         uses: astral-sh/setup-uv@v4
 
       - name: Set up Python 3.12 and sync dependencies
-        run: uv sync --python 3.12
+        run: uv sync --locked --python 3.12
 
       - name: Run Ruff linter
-        run: uv run ruff check .
+        run: uv run --frozen ruff check .
 
-      - name: Run unit and integration test suite
-        run: uv run pytest -v
+      - name: Install analysis tools
+        run: uv pip install coverage==7.10.7 mypy==1.18.2
 
-      - name: Run synthetic evaluation (mock provider)
-        run: uv run python -m evaluation.runner --provider mock
+      - name: Check application types
+        run: uv run --frozen mypy --ignore-missing-imports src agents api config.py database providers schemas tools workflows
+
+      - name: Run full offline suite with coverage
+        run: uv run --frozen coverage run --source=src,agents,api,config,database,providers,schemas,tools,workflows,dashboard,evaluation -m pytest -v
+
+      - name: Write coverage report
+        if: always()
+        run: uv run --frozen coverage xml
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage.xml
+
+      - name: Enforce coverage target
+        run: uv run --frozen coverage report --show-missing --fail-under=85
+
+      - name: Evaluate mock workflow
+        run: uv run --frozen python -m evaluation.runner --provider mock
