@@ -1,5 +1,7 @@
 # PactPilot AI
 
+[![CI](https://github.com/tabishsyed777/pactpilot-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/tabishsyed777/pactpilot-ai/actions/workflows/ci.yml) [![Coverage target 85%](https://img.shields.io/badge/coverage_target-85%25-blue)](.github/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Turn a PDF or text contract into a reviewable plan of who owes what, by when, and which clause supports it. PactPilot extracts obligations and payments, flags risks, proposes tasks, and records a reviewer’s decision alongside the evidence in SQLite.
 
 In the [sample agreement](sample_data/sample_msa.txt), the client owes a $35,000 onboarding fee within 15 days of January 15, 2026. The mock workflow resolves the due date to January 30. It also extracts the $6,200 recurring fee and leaves its single due-date field empty. The two payment records illustrate why a reviewer needs both the normalized fields and the original wording.
