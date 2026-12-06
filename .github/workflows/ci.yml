@@ -24,10 +24,10 @@ jobs:
         run: uv pip install coverage==7.10.7 mypy==1.18.2
 
       - name: Check application types
-        run: uv run --frozen mypy --ignore-missing-imports agents api config.py database providers schemas tools workflows
+        run: uv run --frozen mypy --ignore-missing-imports src agents api config.py database providers schemas tools workflows
 
       - name: Run full offline suite with coverage
-        run: uv run --frozen coverage run --source=agents,api,config,database,providers,schemas,tools,workflows,dashboard,evaluation -m pytest -v
+        run: uv run --frozen coverage run --source=src,agents,api,config,database,providers,schemas,tools,workflows,dashboard,evaluation -m pytest -v
 
       - name: Write coverage report
         if: always()

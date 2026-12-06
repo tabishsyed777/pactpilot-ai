@@ -102,6 +102,6 @@ flowchart TD
 | PACTPILOT_MAX_REVISIONS | 3 | Bound verification reroutes |
 | PACTPILOT_DB_PATH | ./pactpilot.db | Store workflow reports and reviewer decisions |
 
-Provider adapters live in `providers/`, agent prompts in `agents/`, graph routing in `workflows/`, and persistence in `database/`. The API and dashboard have separate entry points. Run `sh examples/offline.sh` for the mock evaluation. Run `uv run pytest tests/unit` and `uv run pytest tests/integration` for the two suites. The Gemini live test reads its key from the environment.
+The supervisor, parsing tools, SQLite memory and typed configuration live in `src/pactpilot/`. Existing import paths continue to work. Provider adapters live in `providers/`, agent prompts in `agents/`, graph routing in `workflows/`, and persistence in `database/`. The API and dashboard have separate entry points. Run `sh examples/offline.sh` for the mock evaluation. Run `uv run pytest tests/unit` and `uv run pytest tests/integration` for the two suites. The Gemini live test reads its key from the environment.
 
 Contributions should include a synthetic contract fixture and a regression test for any changed extraction or review behavior. A source citation can identify a clause while its interpretation is still wrong. Human review remains part of the workflow. Roadmap priorities include wider fixture coverage for ambiguous dates and replay tests across provider versions. See the [architecture notes](docs/architecture.md), [changelog](CHANGELOG.md), and [MIT license](LICENSE).
