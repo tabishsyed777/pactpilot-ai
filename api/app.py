@@ -82,7 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title="PactPilot AI API",
-        version="0.1.0",
+        version="1.0.0",
         description="Autonomous Multi-Agent Contract Obligation Manager API",
     )
     application.state.settings = cfg
