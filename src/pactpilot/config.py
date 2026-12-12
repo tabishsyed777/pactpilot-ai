@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     pactpilot_api_url: str = Field(default="http://127.0.0.1:8000")
     pactpilot_api_key: str | None = Field(default=None)
     pactpilot_require_auth: bool = Field(default=False)
+    pactpilot_trust_user_header: bool = Field(
+        default=False,
+        description="Trust X-User-Id only when set by an authenticated reverse proxy.",
+    )
     pactpilot_log_level: str = Field(default="INFO")
 
 
