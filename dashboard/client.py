@@ -34,7 +34,13 @@ class DashboardBackendClient:
         self._http_client = http_client
 
     def _headers(self) -> dict[str, str]:
-        headers: dict[str, str] = {"X-User-Id": self.user_id}
+        if self.settings.pactpilot_trust_user_header:
+            raise RuntimeError(
+                "The built-in dashboard client has no verified user identity and cannot "
+                "use trusted X-User-Id mode. Connect it to an authenticated identity proxy "
+                "or use the API through a proxy-aware client."
+            )
+        headers: dict[str, str] = {}
         if self.api_key:
             headers["X-API-Key"] = self.api_key
         return headers
