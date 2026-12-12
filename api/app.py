@@ -78,6 +78,10 @@ def _extract_bearer_token(request: Request) -> str | None:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     cfg = settings or get_settings()
+    if cfg.pactpilot_trust_user_header and not (cfg.pactpilot_api_key or "").strip():
+        raise ValueError(
+            "PACTPILOT_TRUST_USER_HEADER requires PACTPILOT_API_KEY authentication."
+        )
     repo = WorkflowRepository(cfg.pactpilot_db_path)
 
     application = FastAPI(
@@ -93,7 +97,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raw_user = (request.headers.get("X-User-Id") or "").strip()
 
         if not auth_enabled:
-            return CallerIdentity(user_id=raw_user or "local", is_authenticated=False)
+            # Local development has one non-isolated principal. Never derive identity
+            # from a caller-controlled header when authentication is disabled.
+            return CallerIdentity(user_id="local", is_authenticated=False)
 
         expected = (cfg.pactpilot_api_key or "").strip()
         supplied = _extract_bearer_token(request) or ""
@@ -103,10 +109,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 detail="Valid API key or Bearer token required.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return CallerIdentity(
-            user_id=raw_user or "authenticated-user",
-            is_authenticated=True,
-        )
+
+        if cfg.pactpilot_trust_user_header:
+            if not raw_user:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="X-User-Id is required when trusted user-header mode is enabled.",
+                )
+            return CallerIdentity(user_id=raw_user, is_authenticated=True)
+
+        if raw_user:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "X-User-Id is not accepted with shared API-key authentication. "
+                    "Enable trusted user-header mode only behind an authenticated reverse proxy."
+                ),
+            )
+
+        # A shared API key represents one service principal, not separate end users.
+        return CallerIdentity(user_id="shared-api-key", is_authenticated=True)
 
     def assert_ownership(report: WorkflowReport, caller: CallerIdentity) -> None:
         if caller.is_authenticated and report.owner_id != caller.user_id:
@@ -122,6 +144,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "default_provider": cfg.pactpilot_provider,
             "db_path": cfg.pactpilot_db_path,
             "auth_enabled": bool(cfg.pactpilot_api_key) or cfg.pactpilot_require_auth,
+            "identity_mode": (
+                "trusted_proxy_header"
+                if (bool(cfg.pactpilot_api_key) or cfg.pactpilot_require_auth)
+                and cfg.pactpilot_trust_user_header
+                else "shared_api_key"
+                if (bool(cfg.pactpilot_api_key) or cfg.pactpilot_require_auth)
+                else "local"
+            ),
         }
 
     @application.post(
