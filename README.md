@@ -65,7 +65,9 @@ The API returns HTTP 201 with the report. Use its `workflow_id` for subsequent r
 | GET | `/api/v1/workflows/{id}/audit-logs` | Inspect recorded workflow and review events. |
 | GET | `/api/v1/workflows/{id}/export?format=csv` | Export a CSV. Use `format=json` for the full report. |
 
-The local API starts with authentication disabled. Setting `PACTPILOT_API_KEY` enables a shared key on the versioned routes, supplied via `X-API-Key` or a bearer token. With this option, ownership checks use the caller-supplied `X-User-Id` header. Anyone holding the shared key can choose that header value.
+The local API starts with authentication disabled and treats local requests as one `local` principal; do not expose this mode to untrusted networks. Setting `PACTPILOT_API_KEY` enables a shared key on the versioned routes, supplied via `X-API-Key` or a bearer token. Shared-key mode represents one service identity (`shared-api-key`), **not separate end users**. All holders of that key share access to workflows created under that identity. Requests containing `X-User-Id` are rejected in this mode so a key holder cannot choose or impersonate a different owner.
+
+Per-user ownership through `X-User-Id` is available only when `PACTPILOT_TRUST_USER_HEADER=true` is explicitly enabled alongside `PACTPILOT_API_KEY`. This mode is safe only behind an authenticated reverse proxy that strips any client-supplied `X-User-Id`, injects the verified user identity itself, and prevents clients from reaching the application directly. Never expose trusted-header mode directly to the public internet. A signed-token or identity-provider integration is not currently implemented; do not treat the shared API key as per-user authentication. The built-in Streamlit dashboard uses the shared service identity and does not forward an operator-entered ID as an authenticated identity; its Operator ID field applies only to local-engine mode. It deliberately refuses trusted-header mode because it has no verified user principal to forward. The `/health` response reports the active `identity_mode`.
 
 ## Tests and evaluation
 
@@ -101,6 +103,8 @@ flowchart TD
 | GEMINI_API_KEY | unset | Enable the cloud provider and optional live test |
 | PACTPILOT_MAX_REVISIONS | 3 | Bound verification reroutes |
 | PACTPILOT_DB_PATH | ./pactpilot.db | Store workflow reports and reviewer decisions |
+| PACTPILOT_API_KEY | unset | Shared service authentication; all holders share one identity |
+| PACTPILOT_TRUST_USER_HEADER | false | Trust proxy-injected `X-User-Id` only behind a secured reverse proxy |
 
 The supervisor, parsing tools, SQLite memory and typed configuration live in `src/pactpilot/`. Existing import paths continue to work. Provider adapters live in `providers/`, agent prompts in `agents/`, graph routing in `workflows/`, and persistence in `database/`. The API and dashboard have separate entry points. Run `sh examples/offline.sh` for the mock evaluation. Run `uv run pytest tests/unit` and `uv run pytest tests/integration` for the two suites. The Gemini live test reads its key from the environment.
 

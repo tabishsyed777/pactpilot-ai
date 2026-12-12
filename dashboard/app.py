@@ -102,6 +102,17 @@ with st.sidebar:
             value=api_key_input,
             type="password",
         )
+        if settings.pactpilot_trust_user_header:
+            st.error(
+                "The built-in dashboard cannot supply a verified proxy identity. "
+                "Use a proxy-aware dashboard integration or disable trusted-header mode."
+            )
+            st.stop()
+        st.caption(
+            "Shared API-key mode uses one service identity. Operator ID is used only "
+            "when running the local engine."
+        )
+    else:
         user_id_input = st.text_input("Operator ID", value="local")
 
     backend_client = DashboardBackendClient(

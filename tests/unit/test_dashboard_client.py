@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from api.app import create_app
@@ -41,6 +42,8 @@ def test_dashboard_api_mode_reads_from_remote_backend_not_local_sqlite(
         content=standard_contract_text.encode("utf-8"),
         provider_name="mock",
     )
+    assert created.owner_id == "shared-api-key"
+
     # Local SQLite must remain empty because API mode handled the request remotely
     assert local_repo.list_reports() == []
 
@@ -57,4 +60,23 @@ def test_dashboard_api_mode_reads_from_remote_backend_not_local_sqlite(
         created.workflow_id, "approved", "IgnoredName", "Verified via API mode"
     )
     assert approved.status == "approved"
-    assert approved.reviewer_name == "reviewer-1"
+    assert approved.reviewer_name == "shared-api-key"
+
+
+def test_dashboard_client_refuses_unverified_trusted_proxy_identity(tmp_path: Path) -> None:
+    settings = Settings(
+        pactpilot_provider="mock",
+        pactpilot_db_path=str(tmp_path / "trusted_proxy_dashboard.db"),
+        pactpilot_api_key="dash-key",
+        pactpilot_trust_user_header=True,
+    )
+    client = DashboardBackendClient(
+        settings=settings,
+        repo=WorkflowRepository(str(tmp_path / "local.db")),
+        use_api=True,
+        api_key="dash-key",
+        user_id="operator-entered-text",
+    )
+
+    with pytest.raises(RuntimeError, match="no verified user identity"):
+        client.list_reports()

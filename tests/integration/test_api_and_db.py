@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from api.app import create_app
@@ -146,24 +147,86 @@ def test_api_rejects_oversized_upload_via_streaming_limit(
     assert resp.status_code == 413
 
 
-def test_api_enforces_auth_ownership_and_reviewer_identity(
+def test_api_shared_key_uses_one_identity_and_rejects_untrusted_user_header(
     tmp_path: Path, standard_contract_text: str
 ) -> None:
     settings = Settings(
         pactpilot_provider="mock",
-        pactpilot_db_path=str(tmp_path / "auth.db"),
+        pactpilot_db_path=str(tmp_path / "shared_auth.db"),
         pactpilot_api_key="secret-test-key",
     )
     client = TestClient(create_app(settings=settings))
 
-    # Missing or wrong API key -> 401
-    unauth = client.get("/api/v1/workflows")
-    assert unauth.status_code == 401
-    bad_key = client.get("/api/v1/workflows", headers={"X-API-Key": "wrong"})
-    assert bad_key.status_code == 401
+    # Missing or wrong API key -> 401.
+    assert client.get("/api/v1/workflows").status_code == 401
+    assert (
+        client.get("/api/v1/workflows", headers={"X-API-Key": "wrong"}).status_code
+        == 401
+    )
 
-    # Owner Alice uploads a contract
+    # A shared key is one service principal. It cannot be combined with an
+    # arbitrary caller-supplied identity header to impersonate another owner.
     alice_headers = {"X-API-Key": "secret-test-key", "X-User-Id": "alice"}
+    assert client.get("/api/v1/workflows", headers=alice_headers).status_code == 400
+
+    service_headers = {"X-API-Key": "secret-test-key"}
+    create_resp = client.post(
+        "/api/v1/contracts/analyze",
+        headers=service_headers,
+        files={"file": ("msa.txt", standard_contract_text.encode("utf-8"), "text/plain")},
+        data={"provider": "mock"},
+    )
+    assert create_resp.status_code == 201
+    wf_id = create_resp.json()["workflow_id"]
+    assert create_resp.json()["owner_id"] == "shared-api-key"
+
+    # Changing X-User-Id is rejected rather than changing the authenticated principal.
+    bob_headers = {"X-API-Key": "secret-test-key", "X-User-Id": "bob"}
+    assert client.get(f"/api/v1/workflows/{wf_id}", headers=bob_headers).status_code == 400
+    assert (
+        client.get(
+            f"/api/v1/workflows/{wf_id}/export?format=json", headers=bob_headers
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            f"/api/v1/workflows/{wf_id}/approval",
+            headers=bob_headers,
+            json={"decision": "approved", "reviewer_name": "Bob", "comments": "Spoof"},
+        ).status_code
+        == 400
+    )
+
+    # The shared service principal can access its workflow, and audit identity
+    # is derived from the authenticated principal rather than the review payload.
+    assert len(client.get("/api/v1/workflows", headers=service_headers).json()) == 1
+    ok_approve = client.post(
+        f"/api/v1/workflows/{wf_id}/approval",
+        headers=service_headers,
+        json={"decision": "approved", "reviewer_name": "SpoofedName", "comments": "OK"},
+    )
+    assert ok_approve.status_code == 200
+    body = ok_approve.json()
+    assert body["reviewer_name"] == "shared-api-key"
+    assert any(log["actor"] == "HumanReviewer:shared-api-key" for log in body["audit_logs"])
+
+
+def test_api_trusted_proxy_identity_enforces_workflow_ownership(
+    tmp_path: Path, standard_contract_text: str
+) -> None:
+    settings = Settings(
+        pactpilot_provider="mock",
+        pactpilot_db_path=str(tmp_path / "trusted_proxy_auth.db"),
+        pactpilot_api_key="secret-test-key",
+        pactpilot_trust_user_header=True,
+    )
+    client = TestClient(create_app(settings=settings))
+
+    service_headers = {"X-API-Key": "secret-test-key"}
+    assert client.get("/api/v1/workflows", headers=service_headers).status_code == 400
+
+    alice_headers = {**service_headers, "X-User-Id": "alice"}
     create_resp = client.post(
         "/api/v1/contracts/analyze",
         headers=alice_headers,
@@ -174,11 +237,13 @@ def test_api_enforces_auth_ownership_and_reviewer_identity(
     wf_id = create_resp.json()["workflow_id"]
     assert create_resp.json()["owner_id"] == "alice"
 
-    # Bob cannot read, export, or approve Alice's workflow -> 403
-    bob_headers = {"X-API-Key": "secret-test-key", "X-User-Id": "bob"}
+    # Another verified proxy identity cannot read, export, approve, or list Alice's workflow.
+    bob_headers = {**service_headers, "X-User-Id": "bob"}
     assert client.get(f"/api/v1/workflows/{wf_id}", headers=bob_headers).status_code == 403
     assert (
-        client.get(f"/api/v1/workflows/{wf_id}/export?format=json", headers=bob_headers).status_code
+        client.get(
+            f"/api/v1/workflows/{wf_id}/export?format=json", headers=bob_headers
+        ).status_code
         == 403
     )
     assert (
@@ -191,7 +256,7 @@ def test_api_enforces_auth_ownership_and_reviewer_identity(
     )
     assert client.get("/api/v1/workflows", headers=bob_headers).json() == []
 
-    # Alice approves; audit actor binds to authenticated principal 'alice'
+    # Authenticated identity, not a client-provided reviewer name, is audited.
     ok_approve = client.post(
         f"/api/v1/workflows/{wf_id}/approval",
         headers=alice_headers,
@@ -201,6 +266,16 @@ def test_api_enforces_auth_ownership_and_reviewer_identity(
     body = ok_approve.json()
     assert body["reviewer_name"] == "alice"
     assert any(log["actor"] == "HumanReviewer:alice" for log in body["audit_logs"])
+
+
+def test_trusted_user_header_requires_api_key(tmp_path: Path) -> None:
+    settings = Settings(
+        pactpilot_provider="mock",
+        pactpilot_db_path=str(tmp_path / "invalid_trusted_header.db"),
+        pactpilot_trust_user_header=True,
+    )
+    with pytest.raises(ValueError, match="requires PACTPILOT_API_KEY"):
+        create_app(settings=settings)
 
 
 def test_concurrent_human_decisions_are_atomic(tmp_path: Path, standard_contract_text: str) -> None:
